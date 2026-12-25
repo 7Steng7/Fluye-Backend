@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluye · prueba de voz</title>
+<style>
+  body { margin: 0; background: #0a1013; color: #e8f1ef; font: 16px/1.5 Sora, system-ui, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  p { color: #b9c8c6; margin: 0 0 20px; }
+  button { background: #6ee7c5; color: #062019; border: 0; border-radius: 999px; padding: 12px 24px; font: inherit; font-weight: 600; cursor: pointer; }
+  button.stop { background: #ff8f70; }
+  button:disabled { opacity: .6; cursor: default; }
+  #state { margin-left: 12px; color: #b9c8c6; }
+  #talk { display: flex; flex-direction: column; gap: 10px; margin-top: 24px; }
+  .turn { padding: 10px 16px; border-radius: 18px; max-width: 80%; background: #172328; overflow-wrap: anywhere; }
+  .user { align-self: flex-end; background: #12302a; }
+  #time { font-family: "Noto Sans Mono", monospace; font-size: 13px; color: #8ea3a1; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Fluye</h1>
+  <p>Página de prueba. Usa audífonos, habla en inglés e interrumpe al tutor cuando quieras.</p>
+  <button id="toggle">Empezar a hablar</button><span id="state" role="status"></span>
+  <div id="time"></div>
+  <div id="talk" aria-live="polite"></div>
+  <audio id="voice" autoplay></audio>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const STAGES = { endpointing_wait: "silencio", transcription: "Whisper", turn_detection: "fin de turno",
+  llm_inference: "tutor", sentence_aggregation: "frase", speech_synthesis: "voz", output_transport: "envío" };
+let pc, mic, ping, tutorTurn;
+
+function bubble(who, text) {
+  const div = document.createElement("div");
+  div.className = "turn " + who;
+  div.lang = "en";
+  div.textContent = text;
+  $("talk").append(div);
+  div.scrollIntoView({ block: "end" });
+  return div;
+}
+
+function onEvent({ type, data }) {
+  if (type === "user-transcription" && data.final) { bubble("user", data.text.trim()); tutorTurn = null; }
+  else if (type === "bot-llm-started" || type === "bot-interrupted") tutorTurn = null;
+  else if (type === "bot-tts-text") {
+    if (tutorTurn) tutorTurn.textContent += " " + data.text.trim();
+    else tutorTurn = bubble("tutor", data.text.trim());
+  }
+  else if (type === "bot-started-speaking") $("state").textContent = "El tutor está hablando";
+  else if (type === "bot-stopped-speaking") $("state").textContent = "Te escucho";
+  else if (type === "server-message" && data.event === "turn-timings") {
+    const parts = Object.entries(data.stages).map(([k, v]) => `${STAGES[k] || k} ${v}`);
+    $("time").textContent = `Respuesta ${data.total_ms} ms = ${parts.join(" + ")}`;
+  }
+}
+
+async function start() {
+  mic = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  pc = new RTCPeerConnection();
+  const channel = pc.createDataChannel("chat", { ordered: true });
+  channel.onopen = () => {
+    channel.send(JSON.stringify({ label: "rtvi-ai", type: "client-ready", id: crypto.randomUUID(),
+      data: { version: "2.0.0", about: { library: "fluye-test-page" } } }));
+    ping = setInterval(() => channel.send("ping"), 1000);
+  };
+  channel.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    if (message.label === "rtvi-ai") onEvent(message);
+    else if (message.type === "signalling" && message.message?.type === "peerLeft") stop();
+  };
+  pc.ontrack = (event) => { if (event.track.kind === "audio") $("voice").srcObject = new MediaStream([event.track]); };
+  pc.onconnectionstatechange = () => { if (pc?.connectionState === "failed") stop("Se perdió la conexión"); };
+  pc.addTransceiver(mic.getAudioTracks()[0], { direction: "sendrecv" });
+  await pc.setLocalDescription(await pc.createOffer());
+  if (pc.iceGatheringState !== "complete") {
+    await new Promise((done) => pc.addEventListener("icegatheringstatechange",
+      () => pc.iceGatheringState === "complete" && done()));
+  }
+  const response = await fetch("/api/v1/rtc/offer", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sdp: pc.localDescription.sdp, type: pc.localDescription.type }) });
+  if (!response.ok) throw new Error(`El servidor respondió ${response.status}`);
+  const answer = await response.json();
+  await pc.setRemoteDescription({ sdp: answer.sdp, type: answer.type });
+}
+
+function stop(message = "") {
+  clearInterval(ping);
+  mic?.getTracks().forEach((track) => track.stop());
+  pc?.close();
+  pc = mic = tutorTurn = null;
+  $("toggle").textContent = "Empezar a hablar";
+  $("toggle").classList.remove("stop");
+  $("state").textContent = message;
+}
+
+$("toggle").onclick = async () => {
+  if (pc) return stop();
+  $("toggle").disabled = true;
+  $("state").textContent = "Conectando…";
+  try {
+    await start();
+    $("toggle").textContent = "Terminar";
+    $("toggle").classList.add("stop");
+  } catch (error) {
+    stop(error.name === "NotAllowedError" ? "Permite el micrófono en el navegador y vuelve a intentar" : error.message);
+  } finally {
+    $("toggle").disabled = false;
+  }
+};
+</script>
+</body>
+</html>
