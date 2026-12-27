@@ -3,20 +3,23 @@ name = "fluye-backend"
 version = "0.1.0"
 requires-python = "==3.13.*"
 dependencies = [
+    "aiosqlite>=0.22.1",
+    "alembic>=1.20.1",
     "fastapi>=0.168.5",
     "faster-whisper>=1.2.1",
     "httpx>=0.29.0",
     "kokoro-onnx>=0.6.1",
-    "nvidia-cublas-cu12>=12.9.2.10",
-    "nvidia-cudnn-cu12>=9.29.0.40",
-    "onnxruntime-gpu[cuda,cudnn]==1.26.0",
-    "pipecat-ai[silero,webrtc]>=1.19.0",
+    "onnxruntime-gpu==1.26.0",
+    "phonemizer-fork>=3.3.2",
+    "pipecat-ai[silero,webrtc]==1.19.0",
     "pydantic-settings>=2.16.4",
     "soundfile>=0.13.1",
+    "sqlalchemy[asyncio]>=2",
     "uvicorn>=0.58.0",
 ]
 
 [tool.uv]
+default-groups = ["dev", "gpu"]
 # onnxruntime-gpu 1.26 is the last tested build for CUDA 12, the version CTranslate2 needs.
 # onnxruntime-gpu replaces onnxruntime: both write to the same folder.
 override-dependencies = ["onnxruntime ; sys_platform == 'never'"]
@@ -31,14 +34,36 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = ["gpu: needs a GPU and real models, runs only locally"]
 
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+# The minimum applies to the business logic (CONVENCIONES.md).
+include = ["app/modules/*/service.py"]
+fail_under = 80
+
+[tool.mypy]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["faster_whisper.*", "nvidia", "onnxruntime.*", "phonemizer.*", "espeakng_loader"]
+ignore_missing_imports = true
+
 [dependency-groups]
+gpu = [
+    "nvidia-cublas-cu12>=12.9.2.10",
+    "nvidia-cudnn-cu12>=9.29.0.40",
+    "onnxruntime-gpu[cuda,cudnn]==1.26.0",
+]
 benchmark = [
     "pyarrow>=27.0.0",
 ]
 dev = [
     "mypy>=2.5.0",
+    "pip-audit>=2.10.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
 ]
 
