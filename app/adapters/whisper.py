@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +17,8 @@ from pipecat.utils.time import time_now_iso8601
 
 from app.pipeline.warmer import keep_warm
 
+# Receives the audio of each segment and its words, for the history and the pronunciation.
+OnSegment = Callable[[np.ndarray, list], None]
 _SILENCE = np.zeros(1600, dtype=np.float32)
 
 
@@ -39,7 +41,8 @@ def transcribe(model: WhisperModel, audio: np.ndarray, max_no_speech: float = 0.
 class LocalWhisperSTT(WhisperSTTService):
     """Pipecat service over a model that is loaded once and shared by every session."""
 
-    def __init__(self, model: WhisperModel, name: str, **kwargs):
+    def __init__(self, model: WhisperModel, name: str, on_segment: OnSegment, **kwargs):
+        self._on_segment = on_segment
         self._shared_model = model
         self._warmer: asyncio.Task | None = None
         super().__init__(settings=self.Settings(model=name, language=Language.EN), **kwargs)
@@ -66,7 +69,8 @@ class LocalWhisperSTT(WhisperSTTService):
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame | None]:
         await self.start_processing_metrics()
         samples = np.frombuffer(audio, dtype=np.int16).astype(np.float32) / 32768.0
-        text, _ = await asyncio.to_thread(transcribe, self._shared_model, samples)
+        text, words = await asyncio.to_thread(transcribe, self._shared_model, samples)
         await self.stop_processing_metrics()
         if text:
+            self._on_segment(samples, words)
             yield TranscriptionFrame(text, self._user_id, time_now_iso8601(), Language.EN)

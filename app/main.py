@@ -1,89 +1,104 @@
 import asyncio
 import os
 import sys
-from contextlib import asynccontextmanager
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 
 # Before importing the models: no telemetry, and no lookups once the weights are on disk.
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["HF_HUB_OFFLINE"] = "1"
 
-import numpy as np
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from loguru import logger
-from pipecat.transports.smallwebrtc.request_handler import (
-    SmallWebRTCRequest,
-    SmallWebRTCRequestHandler,
-)
+from pipecat.transports.smallwebrtc.request_handler import SmallWebRTCRequest, SmallWebRTCRequestHandler
 
-from app.adapters.kokoro import load_kokoro
-from app.adapters.ollama import prepare_tutor_model
-from app.adapters.whisper import load_whisper, transcribe
 from app.core import gpu
 from app.core.config import settings
-from app.modules.tutor.service import build_instructions
-from app.pipeline.bot import Models, run_bot
+from app.core.db import create_database
+from app.core.errors import register_error_handlers
+from app.core.migrations import upgrade
+from app.modules.sessions.router import router as sessions_router
+from app.modules.sessions.service import SessionsService
+from app.modules.settings.router import router as settings_router
+from app.pipeline.bot import run_bot
+from app.pipeline.runtime import load_models
 
 # Pipecat writes transcripts at DEBUG level and the logs must not contain them.
 logger.remove()
 logger.add(sys.stderr, level="INFO")
 
 
-def _load_speech_models():
-    gpu.load_cuda_libraries()
-    whisper = load_whisper(settings.whisper_model, settings.models_dir)
-    transcribe(whisper, np.zeros(16000, dtype=np.float32))
-    kokoro = load_kokoro(settings.models_dir)
-    for line in ("Hi there!", "How was your day at work?", "Oh, you went to the mountains with your family!"):
-        kokoro.create(line, voice=settings.tutor_voice, lang="en-us")
-    return whisper, kokoro
+def create_app(
+    data_dir: Path = settings.data_dir,
+    models_lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] = load_models,
+) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        path = data_dir / "fluye.db"
+        await asyncio.to_thread(upgrade, path)
+        app.state.database = create_database(path)
+        app.state.audio_dir = data_dir / "audio"
+        app.state.models = None
+        app.state.rtc = SmallWebRTCRequestHandler()
+        app.state.bots = set()
+        async with app.state.database.session() as db:
+            await SessionsService(db).close_abandoned()
+        async with models_lifespan(app):
+            yield
+            await app.state.rtc.close()
+            await asyncio.gather(*app.state.bots, return_exceptions=True)
+        await app.state.database.engine.dispose()
+
+    app = FastAPI(title="Fluye", lifespan=lifespan)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+    register_error_handlers(app)
+    app.include_router(settings_router, prefix="/api/v1")
+    app.include_router(sessions_router, prefix="/api/v1")
+    app.add_api_route("/api/v1/health", health, methods=["GET"])
+    app.add_api_route("/api/v1/rtc/offer", rtc_offer, methods=["POST"])
+    app.add_api_route("/", index, methods=["GET"], include_in_schema=False)
+    return app
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    whisper, kokoro = await asyncio.to_thread(_load_speech_models)
-    llm = await prepare_tutor_model(
-        settings.ollama_url, settings.llm_model, settings.llm_context, build_instructions(settings.level)
-    )
-    app.state.models = Models(whisper, kokoro, llm)
-    app.state.rtc = SmallWebRTCRequestHandler()
-    app.state.sessions = set()
-    logger.info(f"models ready, GPU memory: {gpu.memory_mb()}")
-    yield
-    await app.state.rtc.close()
-
-
-app = FastAPI(title="Fluye", lifespan=lifespan)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
-
-
-@app.get("/api/v1/health")
 def health(request: Request):
+    models = request.app.state.models
     return {
-        "status": "ok",
-        "models": {
-            "whisper": settings.whisper_model,
-            "llm": request.app.state.models.llm_name,
-            "voice": settings.tutor_voice,
-        },
+        "status": "ok" if models else "loading",
+        "models": {"whisper": settings.whisper_model, "llm": models.llm_name} if models else None,
         "gpu_memory_mb": gpu.memory_mb(),
     }
 
 
-@app.post("/api/v1/rtc/offer")
 async def rtc_offer(offer: SmallWebRTCRequest, request: Request):
+    """Connects the browser. `request_data.session_id` picks a session; without it, one is created."""
     state = request.app.state
+    if state.models is None:
+        raise HTTPException(503, "The models are not loaded")
+    session_id = offer.request_data.get("session_id") if isinstance(offer.request_data, dict) else None
+    async with state.database.session() as db:
+        service = SessionsService(db)
+        if session_id is None:
+            session = await service.open(
+                topic=None, llm_model=settings.llm_model, stt_model=settings.whisper_model
+            )
+        else:
+            session = await service.get(session_id)
+            if session.ended_at:
+                raise HTTPException(409, "The session has already ended")
 
     async def start(connection):
-        task = asyncio.create_task(run_bot(connection, state.models))
-        state.sessions.add(task)
-        task.add_done_callback(state.sessions.discard)
+        task = asyncio.create_task(run_bot(connection, state.models, state.database, session, state.audio_dir))
+        state.bots.add(task)
+        task.add_done_callback(state.bots.discard)
 
     return await state.rtc.handle_web_request(offer, start)
 
 
-@app.get("/")
 def index():
     return FileResponse(Path(__file__).parent / "static" / "index.html")
+
+
+app = create_app()
