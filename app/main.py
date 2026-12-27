@@ -23,6 +23,7 @@ from app.adapters.ollama import prepare_tutor_model
 from app.adapters.whisper import load_whisper, transcribe
 from app.core import gpu
 from app.core.config import settings
+from app.modules.tutor.service import build_instructions
 from app.pipeline.bot import Models, run_bot
 
 # Pipecat writes transcripts at DEBUG level and the logs must not contain them.
@@ -43,7 +44,9 @@ def _load_speech_models():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     whisper, kokoro = await asyncio.to_thread(_load_speech_models)
-    llm = await prepare_tutor_model(settings.ollama_url, settings.llm_model, settings.llm_context)
+    llm = await prepare_tutor_model(
+        settings.ollama_url, settings.llm_model, settings.llm_context, build_instructions(settings.level)
+    )
     app.state.models = Models(whisper, kokoro, llm)
     app.state.rtc = SmallWebRTCRequestHandler()
     app.state.sessions = set()

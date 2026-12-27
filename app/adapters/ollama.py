@@ -26,7 +26,21 @@ def text_only_variant(name: str, show: dict, context: int) -> dict:
     return body
 
 
-async def prepare_tutor_model(url: str, base: str, context: int) -> str:
+async def warm_up(client: httpx.AsyncClient, model: str, instructions: str) -> None:
+    """Makes the tutor answer before the first user does.
+
+    Loading the weights is not enough: after a cold start the first answer took over a minute, and
+    the first prompt above 512 tokens (the batch size) took nine seconds.
+    """
+    for text in ("hello " * 800, "Hello!"):
+        response = await client.post("/v1/chat/completions", json={
+            "model": model, "max_tokens": 8, "reasoning_effort": "none",
+            "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": text}],
+        })
+        response.raise_for_status()
+
+
+async def prepare_tutor_model(url: str, base: str, context: int, instructions: str) -> str:
     """Creates a text-only variant with a fixed context size and loads it in the GPU.
 
     The OpenAI-compatible endpoint that Pipecat uses cannot set the context size per request.
@@ -39,6 +53,7 @@ async def prepare_tutor_model(url: str, base: str, context: int) -> str:
         created.raise_for_status()
         loaded = await client.post("/api/generate", json={"model": name, "keep_alive": "1h"})
         loaded.raise_for_status()
+        await warm_up(client, name, instructions)
     return name
 
 
