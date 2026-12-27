@@ -3,8 +3,8 @@ import statistics
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-BACKEND = ROOT / "backend"
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND = ROOT
 DATA = ROOT / "data" / "benchmark"
 MODELS = ROOT / "models"
 DATA.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      # Without the CUDA libraries: the runner has no GPU.
+      - run: uv sync --locked --no-group gpu
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync mypy app
+      - run: uv run --no-sync pytest -m "not gpu" --cov --cov-report=term-missing
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+      # CVE-2026-137940 is in the image arithmetic of Pillow, which Fluye never uses. It has no fix yet.
+      - name: Known vulnerabilities in Python packages
+        run: |
+          uv export --locked --no-group gpu --no-emit-project --no-hashes --format requirements-txt --quiet -o /tmp/requirements.txt
+          uvx pip-audit --disable-pip --no-deps --ignore-vuln CVE-2026-137940 -r /tmp/requirements.txt
+      - name: Secrets in the repository
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner

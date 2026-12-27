@@ -1,33 +1,59 @@
-# Backend de Fluye: instalación
+# Fluye
 
-La presentación del proyecto está en el [README principal](../README.md).
+**Un tutor de inglés con el que se conversa en voz alta, y que funciona completo en tu propio computador.**
 
-Necesita Windows, una GPU NVIDIA de 8 GB, [uv](https://docs.astral.sh/uv/) y [Ollama](https://ollama.com). Todavía no hay instalador ni Docker Compose; los pesos se descargan a mano una vez, desde la raíz del repositorio:
+Tú hablas, Fluye escucha y te responde con voz natural, como en una llamada. Si te equivocas, repite la forma correcta dentro de la conversación, sin cortarte. Mientras tanto analiza tu pronunciación para señalar qué sonidos conviene practicar.
 
-```powershell
-ollama pull qwen3.5:4b
-uv sync --project backend
-mkdir models/kokoro, models/phonemes
-curl.exe -L -o models/kokoro/kokoro-v1.0.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx
-curl.exe -L -o models/kokoro/voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
-curl.exe -L -o models/phonemes/model_int8.onnx https://huggingface.co/onnx-community/wav2vec2-lv-60-espeak-cv-ft-ONNX/resolve/main/onnx/model_int8.onnx
-curl.exe -L -o models/phonemes/vocab.json https://huggingface.co/onnx-community/wav2vec2-lv-60-espeak-cv-ft-ONNX/resolve/main/vocab.json
-uv run --project backend python -c "from faster_whisper import download_model as d; d('large-v3-turbo', cache_dir='models/whisper')"
-```
+![Diseño de la pantalla de práctica](docs/practicar.png)
 
-Para hablar con el tutor, desde `backend/`:
+*Diseño de la pantalla principal. La interfaz definitiva está por construir.*
 
-```powershell
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
+## El problema
 
-Abre http://localhost:8000, usa audífonos y permite el micrófono.
+Practicar conversación exige un tutor o un compañero, con horario y costo. Muchas aplicaciones dan poca ayuda con la pronunciación y envían la voz de quien practica a servidores de terceros.
 
-## Comprobar que todo funciona
+Fluye está pensado para practicar a cualquier hora, sin pagar por minuto y sin que la voz salga del equipo.
 
-Desde `backend/`:
+## Qué hace hoy
 
-```powershell
-uv run pytest
-uv run ruff check .
-```
+- **Conversa en tiempo real.** Detecta cuándo terminas de hablar, y si lo interrumpes, se calla y te escucha.
+- **Se adapta.** Se puede elegir el nivel, los temas y la voz del tutor.
+- **Corrige con naturalidad.** Usa la forma correcta en su respuesta, en vez de detener la charla para explicar una regla.
+- **Analiza la pronunciación.** Compara los sonidos que dijiste con los que se esperaban, con atención a los errores típicos de quienes hablan español.
+- **Recuerda.** Guarda cada sesión para consultar después la conversación y los sonidos por mejorar.
+- **Cuida la privacidad.** No usa servicios de inteligencia artificial en la nube, y no guarda las grabaciones de voz a menos que lo actives.
+
+## Estado del proyecto
+
+En desarrollo. Este repositorio contiene el motor (el backend), que ya funciona: se puede conversar con él desde una página de prueba. La interfaz irá aparte.
+
+| Parte | Estado |
+| --- | --- |
+| Conversación por voz en tiempo real | Funciona |
+| Historial y ajustes | Funciona, aún sin pantallas |
+| Análisis de pronunciación | Primera versión: marca poco para no dar falsas alarmas y todavía deja pasar muchos errores |
+| Interfaz | Diseñada, por construir |
+| Instalación sencilla | Pendiente |
+
+## El reto
+
+Escuchar, entender, pensar y hablar requiere varios modelos de inteligencia artificial. Lo habitual es usar servidores en la nube; aquí todos comparten un solo computador con una tarjeta gráfica de 8 GB.
+
+- **Responde en 1,4 a 2 segundos**, según la prueba. La meta es bajar de 1,5 de forma constante.
+- **Conversación estable:** 66 turnos seguidos, durante 12 minutos, sin dejar ninguno sin respuesta. Se probó con una voz sintética.
+- **Decisiones con datos:** cada modelo se eligió comparando alternativas en el mismo equipo.
+
+## Tecnología
+
+- **Motor:** Python, FastAPI y Pipecat
+- **Inteligencia artificial local:** Whisper (escucha), Qwen (conversa), Kokoro (habla) y Wav2Vec2 (pronunciación)
+- **Datos:** SQLite
+- **Próximo paso:** interfaz en React y TypeScript, e instalación con Docker
+
+## Probarlo
+
+[Instalación paso a paso](docs/instalacion.md). Necesita Windows y una tarjeta gráfica NVIDIA de 8 GB.
+
+---
+
+Hecho por Sebastian Moreno · [stengdeveloper.online](https://stengdeveloper.online)
