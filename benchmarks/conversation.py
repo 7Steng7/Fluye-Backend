@@ -71,7 +71,7 @@ class Client:
     def __init__(self):
         self.pc, self.mic, self.timings, self.seen = RTCPeerConnection(), Microphone(), [], []
         self.speaking, self.last_loud, self.first_loud = False, 0.0, None
-        self.tasks = []
+        self.tasks, self.words = [], []
 
     async def connect(self) -> None:
         channel = self.pc.createDataChannel("chat", ordered=True)
@@ -99,6 +99,8 @@ class Client:
         elif kind == "server-message" and message["data"].get("event") == "turn-timings" \
                 and "transcription" in message["data"]["stages"]:
             self.timings.append(message["data"])
+        elif kind == "server-message" and message["data"].get("event") == "pronunciation":
+            self.words.append(message["data"]["words"])
 
     async def listen(self, track) -> None:
         while True:
@@ -142,6 +144,7 @@ async def main(turns: int, interrupt: bool) -> None:
             await client.until(lambda: time.perf_counter() - client.last_loud > 0.4, 10)
             stop_ms = round((client.last_loud - began) * 1000)
         await client.quiet()
+    await client.until(lambda: len(client.words) >= turns - lost, 5)
     stages: dict[str, list] = {}
     for timing in client.timings:
         for key, value in timing["stages"].items():
@@ -150,6 +153,7 @@ async def main(turns: int, interrupt: bool) -> None:
         "turns": turns, "lost": lost, "minutes": round((time.perf_counter() - started) / 60, 1),
         "heard_by_client_ms": summary(heard), "reported_ms": summary([t["total_ms"] for t in client.timings]),
         "stages_ms": {key: summary(values) for key, values in stages.items()},
+        "pronunciation_events": len(client.words), "words_judged": sum(map(len, client.words)),
         "vram_peak_mb": peak, "audio_stopped_after_interruption_ms": stop_ms,
         "heard_all_ms": [round(v) for v in heard],
     })

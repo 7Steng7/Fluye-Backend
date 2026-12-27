@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluye · frases de pronunciación</title>
+<style>
+  body { margin: 0; background: #0a1013; color: #e8f1ef; font: 17px/1.5 Sora, system-ui, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 40px 20px; }
+  h1 { font-size: 22px; margin: 0; }
+  p { color: #b9c8c6; }
+  #card { background: #111a1e; border: 1px solid #22323a; border-radius: 28px; padding: 28px; margin: 20px 0; }
+  #kind { font-weight: 600; color: #6ee7c5; }
+  #kind.error { color: #ff8f70; }
+  #text { font-size: 28px; margin: 12px 0; line-height: 1.35; }
+  #text b { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 6px; }
+  button { border: 0; border-radius: 999px; padding: 12px 24px; font: inherit; font-weight: 600; cursor: pointer; background: #172328; color: #e8f1ef; }
+  #record { background: #6ee7c5; color: #062019; }
+  #record.on { background: #ff8f70; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  progress { width: 100%; accent-color: #6ee7c5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Frases de pronunciación</h1>
+  <p>Lee cada frase dos veces: una cuidando la pronunciación y otra con el error a propósito. El audio se queda en este computador. Puedes parar y seguir después.</p>
+  <progress id="bar" aria-label="Avance"></progress> <span id="count"></span>
+  <div id="card">
+    <div id="kind"></div>
+    <div id="text" lang="en"></div>
+    <p id="hint"></p>
+    <div class="row">
+      <button id="record">Grabar</button>
+      <button id="next" disabled>Guardar y seguir</button>
+      <button id="skip">Saltar</button>
+      <button id="back">Anterior</button>
+    </div>
+    <p id="state" role="status">Barra espaciadora: grabar y detener. Enter: guardar y seguir.</p>
+    <audio id="player" controls hidden></audio>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const KINDS = ["good", "error"];
+let steps = [], done = new Set(), at = 0, context, source, node, chunks = [], recording = false, preparing = false, pcm = null;
+
+const name = (s) => `${String(s.number).padStart(2, "0")}-${s.kind}`;
+
+function show() {
+  $("bar").max = steps.length; $("bar").value = done.size;
+  $("count").textContent = `${done.size} de ${steps.length}`;
+  pcm = null; $("next").disabled = true; $("player").hidden = true;
+  if (at >= steps.length) {
+    $("kind").textContent = done.size === steps.length ? "¡Listo! Ya puedes cerrar esta página." : "Llegaste al final, pero faltan algunas frases.";
+    $("kind").className = ""; $("text").textContent = ""; $("hint").textContent = "";
+    $("record").disabled = $("skip").disabled = true;
+    return;
+  }
+  $("record").disabled = $("skip").disabled = false;
+  const s = steps[at];
+  $("kind").textContent = s.kind === "good" ? "Pronúnciala lo mejor que puedas" : "Ahora con el error a propósito";
+  $("kind").className = s.kind;
+  $("text").replaceChildren(...s.text.split(/(\s+)/).map((part) => {
+    if (part.replace(/[.,?!]/g, "") !== s.word) return document.createTextNode(part);
+    const b = document.createElement("b"); b.textContent = part; return b;
+  }));
+  $("hint").textContent = s.kind === "good" ? `Fíjate en «${s.word}».` : `Di «${s.word}» como «${s.say}». El resto, normal.`;
+}
+
+async function prepare() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  context = new AudioContext({ sampleRate: 16000 });
+  const code = "registerProcessor('tap', class extends AudioWorkletProcessor { process(i) { if (i[0][0]) this.port.postMessage(i[0][0].slice()); return true; } });";
+  const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+  await context.audioWorklet.addModule(url);
+  source = context.createMediaStreamSource(stream);
+  node = new AudioWorkletNode(context, "tap");
+  node.port.onmessage = (event) => { if (recording) chunks.push(event.data); };
+  source.connect(node);
+}
+
+async function toggle() {
+  if (at >= steps.length || preparing) return;
+  if (!node) {
+    preparing = true;
+    $("state").textContent = "Preparando el micrófono…";
+    try { await prepare(); } catch { $("state").textContent = "Permite el micrófono y vuelve a intentar."; return; }
+    finally { preparing = false; }
+  }
+  recording = !recording;
+  $("record").textContent = recording ? "Detener" : "Repetir";
+  $("record").classList.toggle("on", recording);
+  if (recording) { chunks = []; $("state").textContent = "Grabando…"; $("next").disabled = true; return; }
+  const samples = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+  chunks.reduce((offset, c) => { samples.set(c, offset); return offset + c.length; }, 0);
+  pcm = Int16Array.from(samples, (v) => Math.max(-1, Math.min(1, v)) * 32767);
+  const header = new DataView(new ArrayBuffer(44));
+  const put = (o, s) => [...s].forEach((c, i) => header.setUint8(o + i, c.charCodeAt(0)));
+  put(0, "RIFF"); header.setUint32(4, 36 + pcm.byteLength, true); put(8, "WAVEfmt "); header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true); header.setUint16(22, 1, true); header.setUint32(24, 16000, true);
+  header.setUint32(28, 32000, true); header.setUint16(32, 2, true); header.setUint16(34, 16, true);
+  put(36, "data"); header.setUint32(40, pcm.byteLength, true);
+  $("player").src = URL.createObjectURL(new Blob([header, pcm], { type: "audio/wav" }));
+  $("player").hidden = false; $("next").disabled = false;
+  $("state").textContent = "Escúchala si quieres. Enter: guardar y seguir.";
+}
+
+async function next() {
+  if (!pcm || recording) return;
+  const s = steps[at];
+  const response = await fetch(`/recordings/${s.number}/${s.kind}`, { method: "PUT", body: pcm });
+  if (!response.ok) { $("state").textContent = (await response.json()).detail; return; }
+  done.add(name(s)); move(1);
+}
+
+function move(by) {
+  if (recording) return;
+  at = Math.max(0, Math.min(steps.length, at + by));
+  $("record").textContent = "Grabar"; $("state").textContent = "Barra espaciadora: grabar y detener. Enter: guardar y seguir.";
+  show();
+}
+
+$("record").onclick = toggle; $("next").onclick = next;
+$("skip").onclick = () => move(1); $("back").onclick = () => move(-1);
+document.addEventListener("keydown", (event) => {
+  if (event.repeat || (event.code !== "Space" && event.key !== "Enter")) return;
+  event.preventDefault();
+  event.code === "Space" ? toggle() : next();
+});
+
+(async () => {
+  const phrases = await (await fetch("/phrases")).json();
+  steps = phrases.flatMap((p, number) => KINDS.map((kind) => ({ ...p, number, kind })));
+  done = new Set(await (await fetch("/recordings")).json());
+  at = steps.findIndex((s) => !done.has(name(s)));
+  if (at < 0) at = steps.length;
+  show();
+})();
+</script>
+</body>
+</html>
