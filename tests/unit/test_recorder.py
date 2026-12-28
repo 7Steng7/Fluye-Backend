@@ -66,3 +66,18 @@ async def test_speaking_time_leaves_out_the_silence_around_the_words(database, t
     recorder.add_segment(SECOND, words)
     await recorder.user_turn("I do.")
     assert (await _turns(database, recorder))[0].speech_ms == 500
+
+
+async def test_a_tutor_cut_in_its_first_sentence_is_still_stored(database, tmp_path):
+    """Pipecat reports no text in that case, but the user heard part of it."""
+    recorder = await _recorder(database, tmp_path)
+    recorder.add_sentence("Hi! I'm glad you're here.")
+    recorder.add_sentence("Not said yet.")
+    await recorder.tutor_turn("", interrupted=True)
+    recorder.add_sentence("What happened?")
+    await recorder.tutor_turn("What happened?", interrupted=False)
+    await recorder.tutor_turn("", interrupted=True)
+    turns = await _turns(database, recorder)
+    assert [(t.text, t.interrupted) for t in turns] == [
+        ("Hi! I'm glad you're here.", True), ("What happened?", False)
+    ]

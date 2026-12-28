@@ -18,5 +18,11 @@ class WordOut(BaseModel):
 
 
 class SoundOut(BaseModel):
+    """A sound to practice. An empty side means a sound that was added or lost."""
+
+    model_config = ConfigDict(from_attributes=True)
+
     sound: str
+    heard: str
     count: int
+    words: list[str]

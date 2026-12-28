@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 _PROMPT = Path(__file__).parent / "prompts" / "tutor_v2.md"
+VOICE_SAMPLE = "Hi! I'm your English tutor. How was your day?"
 
 
 def _one_line(text: str) -> str:

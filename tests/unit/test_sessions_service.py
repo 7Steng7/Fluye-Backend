@@ -54,6 +54,28 @@ async def test_list_is_newest_first_and_paged(db):
     assert [s.id for s in await service.recent(limit=2, offset=2)] == [ids[0]]
 
 
+async def test_search_finds_topics_and_what_was_said(db):
+    service = SessionsService(db)
+    travel = await service.start(level="B1", topic="Travel", **MODELS)
+    work = await service.start(level="B1", topic="Work", **MODELS)
+    await service.add_turn(work.id, NewTurn(speaker="user", text="My boss is 100% kind."))
+    assert [s.id for s in await service.recent(20, 0, text="travel")] == [travel.id]
+    assert [s.id for s in await service.recent(20, 0, text="BOSS")] == [work.id]
+    assert [s.id for s in await service.recent(20, 0, text="0% k")] == [work.id]
+    assert await service.recent(20, 0, text="%_%") == []
+    assert [s.id for s in await service.recent(20, 0, text="viajes", topics=["Travel"])] == [travel.id]
+    assert (await service.count(), await service.count(text="boss")) == (2, 1)
+
+
+async def test_average_response_ignores_the_greeting(db):
+    service = SessionsService(db)
+    session = await _open(service)
+    for total, stages in ((300, {"pipeline": 300}), (1000, {"transcription": 200}), (2000, {"transcription": 300})):
+        await service.add_turn(session.id, NewTurn(
+            speaker="tutor", text="Hi", timings={"total_ms": total, "stages": stages}))
+    assert service.summary(await service.get(session.id)).response_ms == 1500
+
+
 async def test_sessions_left_open_by_a_crash_end_at_their_last_turn(db):
     service = SessionsService(db)
     session, empty = await _open(service), await _open(service)

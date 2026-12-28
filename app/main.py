@@ -1,4 +1,5 @@
 import asyncio
+import mimetypes
 import os
 import sys
 from collections.abc import Callable
@@ -20,11 +21,18 @@ from app.core.config import settings
 from app.core.db import create_database
 from app.core.errors import register_error_handlers
 from app.core.migrations import upgrade
+from app.modules.progress.router import router as progress_router
 from app.modules.sessions.router import router as sessions_router
 from app.modules.sessions.service import SessionsService
 from app.modules.settings.router import router as settings_router
+from app.modules.tutor.router import router as tutor_router
 from app.pipeline.bot import run_bot
 from app.pipeline.runtime import load_models
+
+# Windows may have another type for .js in its registry, and browsers would refuse to run it.
+mimetypes.add_type("text/javascript", ".js")
+# The browser itself blocks anything that is not in this computer.
+_LOCAL_ONLY = "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; frame-ancestors 'none'"
 
 # Pipecat writes transcripts at DEBUG level and the logs must not contain them.
 logger.remove()
@@ -42,6 +50,7 @@ def create_app(
         app.state.database = create_database(path)
         app.state.audio_dir = data_dir / "audio"
         app.state.models = None
+        app.state.steps = {}
         app.state.rtc = SmallWebRTCRequestHandler()
         app.state.bots = set()
         async with app.state.database.session() as db:
@@ -57,17 +66,21 @@ def create_app(
     register_error_handlers(app)
     app.include_router(settings_router, prefix="/api/v1")
     app.include_router(sessions_router, prefix="/api/v1")
+    app.include_router(progress_router, prefix="/api/v1")
+    app.include_router(tutor_router, prefix="/api/v1")
     app.add_api_route("/api/v1/health", health, methods=["GET"])
     app.add_api_route("/api/v1/rtc/offer", rtc_offer, methods=["POST"])
-    app.add_api_route("/", index, methods=["GET"], include_in_schema=False)
+    app.add_api_route("/{path:path}", interface, methods=["GET"], include_in_schema=False)
     return app
 
 
 def health(request: Request):
-    models = request.app.state.models
+    models, steps = request.app.state.models, request.app.state.steps
     return {
-        "status": "ok" if models else "loading",
+        "status": "ok" if models else "error" if "error" in steps.values() else "loading",
+        "steps": steps,
         "models": {"whisper": settings.whisper_model, "llm": models.llm_name} if models else None,
+        "gpu_name": gpu.name(),
         "gpu_memory_mb": gpu.memory_mb(),
     }
 
@@ -97,8 +110,19 @@ async def rtc_offer(offer: SmallWebRTCRequest, request: Request):
     return await state.rtc.handle_web_request(offer, start)
 
 
-def index():
-    return FileResponse(Path(__file__).parent / "static" / "index.html")
+def interface(path: str):
+    """The built interface: its files, and index.html for the routes that React resolves."""
+    folder = settings.frontend_dir.resolve()
+    if not (folder / "index.html").is_file():
+        if path:
+            raise HTTPException(404)
+        return FileResponse(Path(__file__).parent / "static" / "index.html")
+    file = (folder / path).resolve()
+    if path.startswith(("api/", "assets/")) and not file.is_file():
+        raise HTTPException(404)
+    if not file.is_relative_to(folder) or not file.is_file():
+        file = folder / "index.html"
+    return FileResponse(file, headers={"Content-Security-Policy": _LOCAL_ONLY})
 
 
 app = create_app()

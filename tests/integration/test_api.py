@@ -35,7 +35,9 @@ async def test_session_from_start_to_summary(api):
     assert detail["topic"] == "travel"
     assert detail["turns"][0]["text"] == "I went home."
     assert detail["started_at"].endswith("Z")
-    assert [s["id"] for s in (await api.get("/api/v1/sessions")).json()] == [session_id]
+    listed = (await api.get("/api/v1/sessions")).json()
+    assert (listed["total"], [s["id"] for s in listed["items"]]) == (1, [session_id])
+    assert listed["items"][0]["flagged_words"] == 0
 
 
 async def test_errors_follow_rfc_9457(api):
@@ -68,3 +70,40 @@ async def test_other_hosts_are_rejected(api):
 
 async def test_audio_can_be_deleted(api):
     assert (await api.delete("/api/v1/audio")).json() == {"deleted": 0}
+
+
+async def test_health_tells_which_models_are_missing(api):
+    api.app.state.steps = {"tutor": "error"}
+    body = (await api.get("/api/v1/health")).json()
+    assert (body["status"], body["steps"]) == ("error", {"tutor": "error"})
+
+
+async def test_progress_starts_empty(api):
+    body = (await api.get("/api/v1/progress?weeks=8")).json()
+    assert (len(body["weeks"]), body["sessions"]) == (8, 0)
+    assert (await api.get("/api/v1/progress?weeks=0")).status_code == 422
+
+
+async def test_voice_sample_needs_the_models(api):
+    assert (await api.get("/api/v1/voices/af_heart/sample")).status_code == 503
+    assert (await api.get("/api/v1/voices/nobody/sample")).status_code == 422
+
+
+async def test_interface_is_served_with_its_routes(api, tmp_path, monkeypatch):
+    from app.core.config import settings
+
+    dist = tmp_path / "dist"
+    monkeypatch.setattr(settings, "frontend_dir", dist)
+    assert "prueba" in (await api.get("/")).text
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<p>interface</p>")
+    (dist / "assets" / "app.js").write_text("1")
+    (tmp_path / "secret.txt").write_text("secret")
+    for path in ("/", "/historial/3"):
+        page = await api.get(path)
+        assert "interface" in page.text
+        assert "default-src 'self'" in page.headers["content-security-policy"]
+    script = await api.get("/assets/app.js")
+    assert script.headers["content-type"].startswith("text/javascript")
+    assert "secret" not in (await api.get("/%2e%2e/secret.txt")).text
+    assert (await api.get("/api/v1/nothing")).status_code == 404

@@ -26,6 +26,14 @@ def text_only_variant(name: str, show: dict, context: int) -> dict:
     return body
 
 
+async def is_open(url: str) -> bool:
+    try:
+        async with httpx.AsyncClient(base_url=url, timeout=3) as client:
+            return (await client.get("/api/version")).is_success
+    except httpx.TransportError:
+        return False
+
+
 async def warm_up(client: httpx.AsyncClient, model: str, instructions: str) -> None:
     """Makes the tutor answer before the first user does.
 

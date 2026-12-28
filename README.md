@@ -6,7 +6,7 @@ Tú hablas, Fluye escucha y te responde con voz natural, como en una llamada. Si
 
 ![Diseño de la pantalla de práctica](docs/practicar.png)
 
-*Diseño de la pantalla principal. La interfaz definitiva está por construir.*
+*Diseño de la pantalla principal.*
 
 ## El problema
 
@@ -30,9 +30,9 @@ En desarrollo. Este repositorio contiene el motor (el backend), que ya funciona:
 | Parte | Estado |
 | --- | --- |
 | Conversación por voz en tiempo real | Funciona |
-| Historial y ajustes | Funciona, aún sin pantallas |
+| Historial, progreso y ajustes | Funciona |
 | Análisis de pronunciación | Primera versión: marca poco para no dar falsas alarmas y todavía deja pasar muchos errores |
-| Interfaz | Diseñada, por construir |
+| Interfaz | Primera versión lista, aún sin publicar |
 | Instalación sencilla | Pendiente |
 
 ## El reto
@@ -48,7 +48,8 @@ Escuchar, entender, pensar y hablar requiere varios modelos de inteligencia arti
 - **Motor:** Python, FastAPI y Pipecat
 - **Inteligencia artificial local:** Whisper (escucha), Qwen (conversa), Kokoro (habla) y Wav2Vec2 (pronunciación)
 - **Datos:** SQLite
-- **Próximo paso:** interfaz en React y TypeScript, e instalación con Docker
+- **Interfaz:** React y TypeScript
+- **Próximo paso:** instalación con Docker
 
 ## Probarlo
 

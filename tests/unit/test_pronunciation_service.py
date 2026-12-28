@@ -72,7 +72,8 @@ async def test_summary_lists_the_words_to_review(db, turn):
     scores = analyze(FakeRecognizer("aɪ t ɪ ŋ k s oʊ"), [_segment(SAID)])
     await PronunciationService(db).save(turn.id, scores, threshold=60)
     review = await PronunciationService(db).review(turn.session_id)
-    assert (review.flagged_words, review.sounds) == (1, [("θ", 1)])
+    assert (review.flagged_words, [(s.sound, s.count) for s in review.sounds]) == (1, [("θ", 1)])
+    assert (review.sounds[0].heard, review.sounds[0].words) == ("t", ["think"])
 
 
 def test_small_words_are_not_judged():

@@ -71,6 +71,12 @@ async def run_bot(
         ),
     )
     latency = UserBotLatencyObserver()
+
+    async def on_sentence(text: str) -> None:
+        # Pipecat only tells what was said after each sentence ends.
+        recorder.add_sentence(text)
+        await worker.queue_frame(RTVIServerMessageFrame(data={"event": "tutor-text", "text": text}))
+
     worker = PipelineWorker(
         Pipeline([
             transport.input(),
@@ -80,7 +86,7 @@ async def run_bot(
                 settings.ollama_url, models.llm_name,
                 build_instructions(session.level, session.topic, user.topics),
             ),
-            LocalKokoroTTS(models.kokoro, session.tts_voice),
+            LocalKokoroTTS(models.kokoro, session.tts_voice, on_sentence=on_sentence),
             transport.output(),
             aggregators.assistant(),
         ]),
@@ -114,6 +120,10 @@ async def run_bot(
     @aggregators.user().event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message):
         if turn := await recorder.user_turn(message.content or ""):
+            # Joins the segments that were shown one by one, and gives the id that `pronunciation` uses.
+            await worker.queue_frame(RTVIServerMessageFrame(data={
+                "event": "user-turn", "turn_id": turn[0], "text": (message.content or "").strip(),
+            }))
             pronunciation.add(*turn)
 
     @aggregators.assistant().event_handler("on_assistant_turn_stopped")

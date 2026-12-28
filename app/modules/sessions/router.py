@@ -11,6 +11,8 @@ from app.modules.sessions.schemas import (
     DeletedAudio,
     SessionCreate,
     SessionDetail,
+    SessionList,
+    SessionListItem,
     SessionOut,
     SummaryOut,
     TurnOut,
@@ -31,7 +33,7 @@ async def _detail(service: SessionsService, session: Session) -> SessionDetail:
     words, review = await service.pronunciation(session.id)
     summary = SummaryOut.model_validate(service.summary(session))
     summary.flagged_words = review.flagged_words
-    summary.sounds = [SoundOut(sound=sound, count=count) for sound, count in review.sounds]
+    summary.sounds = [SoundOut.model_validate(sound) for sound in review.sounds]
     turns = [TurnOut.model_validate(turn) for turn in session.turns]
     for turn in turns:
         turn.words = [WordOut.model_validate(word) for word in words.get(turn.id, [])]
@@ -48,13 +50,23 @@ async def end_session(session_id: int, service: Service):
     return await _detail(service, await service.end(session_id))
 
 
-@router.get("/sessions", response_model=list[SessionOut])
+@router.get("/sessions", response_model=SessionList)
 async def list_sessions(
     service: Service,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    q: Annotated[str, Query(max_length=100)] = "",
+    topic: Annotated[list[str], Query()] = [],  # noqa: B006 - FastAPI copies it
 ):
-    return await service.recent(limit, offset)
+    sessions = await service.recent(limit, offset, q, topic)
+    flagged = await service.flagged_counts(sessions)
+    return SessionList(total=await service.count(q, topic), items=[
+        SessionListItem(
+            **SessionOut.model_validate(s).model_dump(),
+            duration_ms=service.summary(s).duration_ms, flagged_words=flagged[s.id],
+        )
+        for s in sessions
+    ])
 
 
 @router.get("/sessions/{session_id}", response_model=SessionDetail)

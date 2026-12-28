@@ -12,6 +12,8 @@ class Settings(BaseSettings):
 
     data_dir: Path = ROOT / "data"
     models_dir: Path = ROOT / "models"
+    # The built interface. Without it, a test page is served.
+    frontend_dir: Path = ROOT.parent / "frontend" / "dist"
     ollama_url: str = "http://127.0.0.1:11434"
     llm_model: str = "qwen3.5:4b"
     llm_context: int = 2048

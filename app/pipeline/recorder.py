@@ -39,6 +39,7 @@ class TurnRecorder:
         self._save_audio = save_audio
         self._segments: list[Segment] = []
         self._timings: dict[str, Any] | None = None
+        self._sentences: list[str] = []
         self._lock = asyncio.Lock()
 
     def add_segment(self, audio: np.ndarray, words: list[Any]) -> None:
@@ -46,6 +47,10 @@ class TurnRecorder:
 
     def set_timings(self, timings: dict[str, Any]) -> None:
         self._timings = timings
+
+    def add_sentence(self, text: str) -> None:
+        """A sentence that the tutor starts to say."""
+        self._sentences.append(text)
 
     async def user_turn(self, text: str) -> tuple[int, list[Segment]] | None:
         """Stores what the user said. Returns the id of the turn and its audio, for the analysis."""
@@ -64,6 +69,9 @@ class TurnRecorder:
 
     async def tutor_turn(self, text: str, interrupted: bool) -> None:
         timings, self._timings = self._timings, None
+        sentences, self._sentences = self._sentences, []
+        if not text.strip() and interrupted and sentences:
+            text = sentences[0]
         if text.strip():
             await self._add(NewTurn(
                 speaker="tutor", text=text.strip(), interrupted=interrupted, timings=timings

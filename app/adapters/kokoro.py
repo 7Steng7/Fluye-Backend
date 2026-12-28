@@ -1,5 +1,7 @@
 import asyncio
-from collections.abc import AsyncGenerator
+import io
+import wave
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
 
 import numpy as np
@@ -38,16 +40,30 @@ class _ShrinkingSession:
         return getattr(self._session, name)
 
 
+def _pcm(samples: np.ndarray) -> bytes:
+    return (np.clip(samples, -1, 1) * 32767).astype(np.int16).tobytes()
+
+
+def to_wav(model: Kokoro, text: str, voice: str) -> bytes:
+    samples, rate = model.create(text, voice=voice, lang="en-us")
+    file = io.BytesIO()
+    with wave.open(file, "wb") as out:
+        out.setparams((1, 2, rate, 0, "NONE", ""))
+        out.writeframes(_pcm(samples))
+    return file.getvalue()
+
+
 class LocalKokoroTTS(TTSService):
     """Pipecat service over a Kokoro model loaded once on the GPU."""
 
-    def __init__(self, model: Kokoro, voice: str, **kwargs):
+    def __init__(self, model: Kokoro, voice: str, on_sentence: Callable[[str], Awaitable[None]], **kwargs):
         super().__init__(
             push_start_frame=True, push_stop_frames=True,
             settings=TTSSettings(model="kokoro-v1.0", voice=voice, language="en-us"), **kwargs,
         )
         self._kokoro = model
         self._voice = voice
+        self._on_sentence = on_sentence
 
     def can_generate_metrics(self) -> bool:
         return True
@@ -62,5 +78,5 @@ class LocalKokoroTTS(TTSService):
             return
         finally:
             await self.stop_ttfb_metrics()
-        audio = (np.clip(samples, -1, 1) * 32767).astype(np.int16).tobytes()
-        yield TTSAudioRawFrame(audio=audio, sample_rate=rate, num_channels=1, context_id=context_id)
+        await self._on_sentence(text)
+        yield TTSAudioRawFrame(audio=_pcm(samples), sample_rate=rate, num_channels=1, context_id=context_id)

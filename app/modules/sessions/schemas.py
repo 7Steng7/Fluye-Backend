@@ -22,6 +22,16 @@ class SessionOut(BaseModel):
     level: str
 
 
+class SessionListItem(SessionOut):
+    duration_ms: int
+    flagged_words: int
+
+
+class SessionList(BaseModel):
+    total: int
+    items: list[SessionListItem]
+
+
 class TurnOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -42,6 +52,7 @@ class SummaryOut(BaseModel):
     user_turns: int
     user_words: int
     user_speech_ms: int
+    response_ms: int | None
     flagged_words: int = 0
     sounds: list[SoundOut] = []
 

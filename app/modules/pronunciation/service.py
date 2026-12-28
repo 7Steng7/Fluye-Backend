@@ -45,10 +45,33 @@ class SpokenSegment(Protocol):
 
 
 @dataclass
+class SoundReview:
+    sound: str
+    heard: str
+    count: int
+    words: list[str]
+
+
+@dataclass
 class Review:
     flagged_words: int
     # Sounds with the most errors first.
-    sounds: list[tuple[str, int]]
+    sounds: list[SoundReview]
+
+
+def review_sounds(words: Sequence[PronunciationWord], examples: int = 3) -> list[SoundReview]:
+    """Groups the errors by the sound that was expected. An added sound has nothing expected."""
+    groups: dict[str, list[PronunciationWord]] = {}
+    for word in words:
+        groups.setdefault(word.sound_expected or "", []).append(word)
+    result = [
+        SoundReview(
+            sound, Counter(w.sound_heard or "" for w in group).most_common(1)[0][0], len(group),
+            [word for word, _ in Counter(w.word.lower() for w in group).most_common(examples)],
+        )
+        for sound, group in groups.items()
+    ]
+    return sorted(result, key=lambda s: -s.count)
 
 
 def clean(word: str) -> str:
@@ -127,6 +150,12 @@ class PronunciationService:
     async def review(self, session_id: int) -> Review:
         """What to practice after a session."""
         words = [w for turn in (await self.for_session(session_id)).values() for w in turn if w.flagged]
-        # An added sound has nothing expected: it is counted by what was heard.
-        sounds = Counter(w.sound_expected or f"+{w.sound_heard}" for w in words)
-        return Review(len(words), sounds.most_common())
+        return Review(len(words), review_sounds(words))
+
+    async def flagged(self, session_ids: set[int]) -> list[tuple[int, PronunciationWord]]:
+        """Flagged words of some sessions, each with the id of its session."""
+        query = (
+            select(Turn.session_id, PronunciationWord).join(Turn, Turn.id == PronunciationWord.turn_id)
+            .where(Turn.session_id.in_(session_ids), PronunciationWord.flagged).order_by(PronunciationWord.id)
+        )
+        return [(id_, word) for id_, word in await self._db.execute(query)]

@@ -1,9 +1,11 @@
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -32,6 +34,8 @@ class Summary:
     user_turns: int
     user_words: int
     user_speech_ms: int
+    # Average time the tutor took to answer.
+    response_ms: int | None
 
 
 class SessionsService:
@@ -56,9 +60,35 @@ class SessionsService:
             tts_voice=settings.tutor_voice,
         )
 
-    async def recent(self, limit: int, offset: int) -> list[Session]:
-        query = select(Session).order_by(Session.started_at.desc(), Session.id.desc())
+    async def recent(
+        self, limit: int, offset: int, text: str = "", topics: Sequence[str] = ()
+    ) -> list[Session]:
+        """Newest first. `text` searches in the topic and in what was said; `topics` adds exact ones."""
+        query = self._search(select(Session), text, topics).options(selectinload(Session.turns))
+        query = query.order_by(Session.started_at.desc(), Session.id.desc())
         return list(await self._db.scalars(query.limit(limit).offset(offset)))
+
+    async def count(self, text: str = "", topics: Sequence[str] = ()) -> int:
+        return await self._db.scalar(self._search(select(func.count(Session.id)), text, topics)) or 0
+
+    @staticmethod
+    def _search(query: Select, text: str, topics: Sequence[str]) -> Select:
+        if not text.strip():
+            return query
+        said = select(Turn.session_id).where(Turn.text.icontains(text.strip(), autoescape=True))
+        return query.where(or_(
+            Session.topic.icontains(text.strip(), autoescape=True), Session.topic.in_(topics), Session.id.in_(said)
+        ))
+
+    async def flagged_counts(self, sessions: Sequence[Session]) -> Counter[int]:
+        """How many words were flagged in each session."""
+        flagged = await PronunciationService(self._db).flagged({s.id for s in sessions})
+        return Counter(session_id for session_id, _ in flagged)
+
+    async def with_turns(self) -> list[Session]:
+        """Every session, oldest first."""
+        query = select(Session).options(selectinload(Session.turns)).order_by(Session.started_at)
+        return list(await self._db.scalars(query.execution_options(populate_existing=True)))
 
     async def get(self, session_id: int) -> Session:
         query = select(Session).where(Session.id == session_id).options(selectinload(Session.turns))
@@ -105,7 +135,14 @@ class SessionsService:
         return len(turns)
 
     @staticmethod
-    def summary(session: Session) -> Summary:
+    def response_times(session: Session) -> list[int]:
+        """Milliseconds the tutor took to answer. The greeting answers nobody."""
+        timings = [turn.timings for turn in session.turns if turn.timings]
+        return [t["total_ms"] for t in timings if "transcription" in t.get("stages", {})]
+
+    @classmethod
+    def summary(cls, session: Session) -> Summary:
+        responses = cls.response_times(session)
         user = [turn for turn in session.turns if turn.speaker == "user"]
         duration = (session.ended_at or utc_now()) - session.started_at
         return Summary(
@@ -113,4 +150,5 @@ class SessionsService:
             user_turns=len(user),
             user_words=sum(len(turn.text.split()) for turn in user),
             user_speech_ms=sum(turn.speech_ms or 0 for turn in user),
+            response_ms=round(sum(responses) / len(responses)) if responses else None,
         )
