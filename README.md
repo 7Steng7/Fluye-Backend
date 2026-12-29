@@ -17,8 +17,9 @@ Fluye está pensado para practicar a cualquier hora, sin pagar por minuto y sin 
 ## Qué hace hoy
 
 - **Conversa en tiempo real.** Detecta cuándo terminas de hablar, y si lo interrumpes, se calla y te escucha.
+- **Te da tiempo para pensar.** Si tu frase suena sin terminar, espera más según tu nivel, o lo que tú elijas.
 - **Se adapta.** Se puede elegir el nivel, los temas y la voz del tutor.
-- **Corrige con naturalidad.** Usa la forma correcta en su respuesta, en vez de detener la charla para explicar una regla.
+- **Corrige con naturalidad.** Usa la forma correcta en su respuesta, en vez de detener la charla para explicar una regla. Al terminar, muestra tus frases corregidas por escrito.
 - **Analiza la pronunciación.** Compara los sonidos que dijiste con los que se esperaban, con atención a los errores típicos de quienes hablan español.
 - **Recuerda.** Guarda cada sesión para consultar después la conversación y los sonidos por mejorar.
 - **Cuida la privacidad.** No usa servicios de inteligencia artificial en la nube, y no guarda las grabaciones de voz a menos que lo actives.
