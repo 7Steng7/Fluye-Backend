@@ -12,6 +12,14 @@ async def _open(service, **extra):
     return await service.start(level="B1", topic=None, **MODELS, **extra)
 
 
+async def test_waiting_for_the_user_to_finish_is_not_response_time(db):
+    service = SessionsService(db)
+    session = await service.start(level="B1", topic=None, llm_model="l", stt_model="s", tts_voice="v")
+    stages = {"transcription": 200, "turn_detection": 2800}
+    await service.add_turn(session.id, NewTurn(speaker="tutor", text="Hi", timings={"total_ms": 4000, "stages": stages}))
+    assert service.summary(await service.get(session.id)).response_ms == 1200
+
+
 async def test_turns_keep_their_order(db):
     service = SessionsService(db)
     session = await _open(service)

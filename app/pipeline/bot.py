@@ -35,6 +35,7 @@ from app.modules.corrections.service import CorrectionsService
 from app.modules.pronunciation.schemas import WordOut
 from app.modules.pronunciation.service import PronunciationService, analyze
 from app.modules.sessions.models import Session
+from app.modules.settings.models import pause_for
 from app.modules.settings.service import SettingsService
 from app.modules.tutor.service import build_instructions, greeting, trim_history
 from app.pipeline.latency import turn_timings
@@ -61,7 +62,9 @@ async def run_bot(
         params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
     )
     context = LLMContext()
-    smart_turn = LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=settings.unfinished_turn_secs))
+    # Only for phrases that sound unfinished. The others are answered at once.
+    pause = pause_for(session.level, user.pause_secs)
+    smart_turn = LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=pause))
     aggregators = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
@@ -69,6 +72,8 @@ async def run_bot(
             user_turn_strategies=UserTurnStrategies(
                 stop=[TurnAnalyzerUserTurnStopStrategy(turn_analyzer=smart_turn)]
             ),
+            # The safety net of Pipecat ends any turn after 5 s of silence, even inside a longer pause.
+            user_turn_stop_timeout=pause + 4,
         ),
     )
     latency = UserBotLatencyObserver()

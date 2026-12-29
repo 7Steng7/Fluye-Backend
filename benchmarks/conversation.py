@@ -1,6 +1,8 @@
 """Talks to the running backend over WebRTC and measures full turns.
 
-Usage: python benchmarks/conversation.py <turns> [--interrupt]
+Usage: python benchmarks/conversation.py <turns> [--interrupt] [--think <seconds>]
+
+--think cuts every phrase in half with a silence, as someone who looks for a word.
 """
 
 import asyncio
@@ -41,6 +43,14 @@ def user_clips(count: int) -> list[np.ndarray]:
             audio = np.frombuffer(source.readframes(source.getnframes()), np.int16)
         clips.append(audio[: np.flatnonzero(np.abs(audio) > LOUD)[-1] + 1])
     return clips
+
+
+def thinking(clip: np.ndarray, seconds: float) -> np.ndarray:
+    """The clip with a silence in its quietest moment near the middle."""
+    middle, block = len(clip) // 2, RATE // 50
+    starts = range(middle - middle // 3, middle + middle // 3, block)
+    cut = min(starts, key=lambda at: np.abs(clip[at:at + block]).mean()) + block // 2
+    return np.concatenate([clip[:cut], np.zeros(int(seconds * RATE), np.int16), clip[cut:]])
 
 
 class Microphone(MediaStreamTrack):
@@ -122,8 +132,10 @@ class Client:
         await self.until(lambda: not self.speaking and time.perf_counter() - self.last_loud > 0.7, 30)
 
 
-async def main(turns: int, interrupt: bool) -> None:
+async def main(turns: int, interrupt: bool, think: float) -> None:
     clips, client = user_clips(30), Client()
+    if think:
+        clips = [thinking(clip, think) for clip in clips]
     await client.connect()
     if not await client.until(lambda: client.speaking, 20):
         raise SystemExit(f"the tutor never greeted; events: {set(client.seen)}")
@@ -163,4 +175,5 @@ async def main(turns: int, interrupt: bool) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main(int(sys.argv[1]), "--interrupt" in sys.argv))
+    pause = float(sys.argv[sys.argv.index("--think") + 1]) if "--think" in sys.argv else 0
+    asyncio.run(main(int(sys.argv[1]), "--interrupt" in sys.argv, pause))

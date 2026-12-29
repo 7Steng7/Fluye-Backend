@@ -18,8 +18,6 @@ class Settings(BaseSettings):
     llm_model: str = "qwen3.5:4b"
     llm_context: int = 2048
     whisper_model: str = "large-v3-turbo"
-    # Longest silence accepted when Smart Turn thinks the sentence is not finished.
-    unfinished_turn_secs: float = 1.2
 
 
 settings = Settings()

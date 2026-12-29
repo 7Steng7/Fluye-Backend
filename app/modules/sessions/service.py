@@ -136,9 +136,15 @@ class SessionsService:
 
     @staticmethod
     def response_times(session: Session) -> list[int]:
-        """Milliseconds the tutor took to answer. The greeting answers nobody."""
+        """Milliseconds the tutor took to answer. The greeting answers nobody.
+
+        The wait for a phrase that sounds unfinished is a choice of the user, not slowness.
+        """
         timings = [turn.timings for turn in session.turns if turn.timings]
-        return [t["total_ms"] for t in timings if "transcription" in t.get("stages", {})]
+        return [
+            t["total_ms"] - t["stages"].get("turn_detection", 0)
+            for t in timings if "transcription" in t.get("stages", {})
+        ]
 
     @classmethod
     def summary(cls, session: Session) -> Summary:

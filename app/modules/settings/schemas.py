@@ -15,10 +15,12 @@ class SettingsOut(BaseModel):
     topics: list[str]
     save_audio: bool
     flag_threshold: int
+    pause_secs: float | None
+    auto_pause_secs: float
 
 
 class SettingsUpdate(BaseModel):
-    """Only the fields that are sent change. None is never a valid value."""
+    """Only the fields that are sent change. None is only valid for the pause: automatic."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -27,3 +29,4 @@ class SettingsUpdate(BaseModel):
     topics: list[Topic] = Field(default=[], max_length=10)
     save_audio: bool = False
     flag_threshold: int = Field(default=60, ge=0, le=100)
+    pause_secs: float | None = Field(default=None, ge=1, le=10)
