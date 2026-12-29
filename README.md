@@ -6,7 +6,7 @@ Tú hablas, Fluye escucha y te responde con voz natural, como en una llamada. Si
 
 ![Diseño de la pantalla de práctica](docs/practicar.png)
 
-*Diseño de la pantalla principal.*
+*Diseño de la pantalla principal.* **[Recorrer la demo](https://7steng7.github.io/Fluye-Frontend/)**, con datos de ejemplo.
 
 ## El problema
 
@@ -25,14 +25,14 @@ Fluye está pensado para practicar a cualquier hora, sin pagar por minuto y sin 
 
 ## Estado del proyecto
 
-En desarrollo. Este repositorio contiene el motor (el backend), que ya funciona: se puede conversar con él desde una página de prueba. La interfaz irá aparte.
+En desarrollo. Este repositorio contiene el motor (el backend), que ya funciona: se puede conversar con él desde una página de prueba. La interfaz está en [otro repositorio](https://github.com/7Steng7/Fluye-Frontend).
 
 | Parte | Estado |
 | --- | --- |
 | Conversación por voz en tiempo real | Funciona |
 | Historial, progreso y ajustes | Funciona |
 | Análisis de pronunciación | Primera versión: marca poco para no dar falsas alarmas y todavía deja pasar muchos errores |
-| Interfaz | Primera versión lista, aún sin publicar |
+| Interfaz | Primera versión lista, en [Fluye-Frontend](https://github.com/7Steng7/Fluye-Frontend) |
 | Instalación sencilla | Pendiente |
 
 ## El reto
