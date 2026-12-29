@@ -1,8 +1,11 @@
 import json
 import re
+from collections.abc import Awaitable, Callable
 
 import httpx
 from pipecat.services.ollama.llm import OLLamaLLMService
+
+from app.modules.corrections.service import INSTRUCTIONS as CORRECTION_INSTRUCTIONS
 
 
 def text_only_variant(name: str, show: dict, context: int) -> dict:
@@ -73,3 +76,27 @@ def tutor_llm(url: str, model: str, instructions: str) -> OLLamaLLMService:
             extra={"reasoning_effort": "none"},
         ),
     )
+
+
+def corrector(url: str, model: str) -> Callable[[str], Awaitable[str]]:
+    """Asks the model of the tutor for the corrected version of a phrase."""
+    schema = {"type": "object", "properties": {"corrected": {"type": "string"}}, "required": ["corrected"]}
+
+    async def correct(text: str) -> str:
+        async with httpx.AsyncClient(base_url=url, timeout=60) as client:
+            response = await client.post("/api/chat", json={
+                "model": model, "stream": False, "think": False, "keep_alive": "1h", "format": schema,
+                "messages": [
+                    {"role": "system", "content": CORRECTION_INSTRUCTIONS},
+                    {"role": "user", "content": json.dumps(text, ensure_ascii=False)},
+                ],
+                # Temperature 0: the same phrase always gets the same correction.
+                "options": {"temperature": 0, "num_predict": 400},
+            })
+        response.raise_for_status()
+        try:
+            return json.loads(response.json()["message"]["content"])["corrected"]
+        except (json.JSONDecodeError, KeyError):
+            return ""  # The answer was cut: that phrase stays without a correction.
+
+    return correct

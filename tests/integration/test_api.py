@@ -33,6 +33,7 @@ async def test_session_from_start_to_summary(api):
     assert ended.json()["summary"]["user_words"] == 3
     detail = (await api.get(f"/api/v1/sessions/{session_id}")).json()
     assert detail["topic"] == "travel"
+    assert (detail["corrections_ready"], detail["turns"][0]["correction"]) == (False, None)
     assert detail["turns"][0]["text"] == "I went home."
     assert detail["started_at"].endswith("Z")
     listed = (await api.get("/api/v1/sessions")).json()

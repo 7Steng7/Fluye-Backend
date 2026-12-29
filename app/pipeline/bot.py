@@ -26,11 +26,12 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 
 from app.adapters.kokoro import LocalKokoroTTS
-from app.adapters.ollama import tutor_llm
+from app.adapters.ollama import corrector, tutor_llm
 from app.adapters.phonemes import PhonemeRecognizer
 from app.adapters.whisper import LocalWhisperSTT
 from app.core.config import settings
 from app.core.db import Database
+from app.modules.corrections.service import CorrectionsService
 from app.modules.pronunciation.schemas import WordOut
 from app.modules.pronunciation.service import PronunciationService, analyze
 from app.modules.sessions.models import Session
@@ -143,3 +144,9 @@ async def run_bot(
     finally:
         await recorder.end()
         await pronunciation.close()
+        # After the conversation, so it never slows the tutor down.
+        try:
+            async with database.session() as db:
+                await CorrectionsService(db, corrector(settings.ollama_url, models.llm_name)).review(session.id)
+        except Exception as error:  # noqa: BLE001 - the session is already stored without them
+            logger.error(f"the corrections failed: {type(error).__name__}")

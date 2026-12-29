@@ -13,6 +13,8 @@ class Session(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utc_now, index=True)
     ended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    # When the written corrections were finished.
+    corrected_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     topic: Mapped[str | None]
     level: Mapped[str]
     llm_model: Mapped[str]
@@ -35,3 +37,5 @@ class Turn(Base):
     speech_ms: Mapped[int | None]
     timings: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     audio_path: Mapped[str | None]
+    # The corrected version, only when there was a mistake.
+    correction: Mapped[str | None]

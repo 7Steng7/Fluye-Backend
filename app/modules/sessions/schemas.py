@@ -42,6 +42,7 @@ class TurnOut(BaseModel):
     interrupted: bool
     started_at: datetime
     timings: dict[str, Any] | None
+    correction: str | None
     words: list[WordOut] = []
 
 
@@ -58,6 +59,7 @@ class SummaryOut(BaseModel):
 
 
 class SessionDetail(SessionOut):
+    corrections_ready: bool
     summary: SummaryOut
     turns: list[TurnOut]
 

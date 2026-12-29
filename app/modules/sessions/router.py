@@ -37,7 +37,10 @@ async def _detail(service: SessionsService, session: Session) -> SessionDetail:
     turns = [TurnOut.model_validate(turn) for turn in session.turns]
     for turn in turns:
         turn.words = [WordOut.model_validate(word) for word in words.get(turn.id, [])]
-    return SessionDetail(**SessionOut.model_validate(session).model_dump(), summary=summary, turns=turns)
+    return SessionDetail(
+        **SessionOut.model_validate(session).model_dump(), summary=summary, turns=turns,
+        corrections_ready=session.corrected_at is not None,
+    )
 
 
 @router.post("/sessions", response_model=SessionOut, status_code=201)
